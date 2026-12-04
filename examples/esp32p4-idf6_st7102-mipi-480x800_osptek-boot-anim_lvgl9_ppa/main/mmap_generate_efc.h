@@ -14,7 +14,7 @@
 #include "esp_mmap_assets.h"
 
 #define MMAP_EFC_FILES           1
-#define MMAP_EFC_CHECKSUM        0xB386
+#define MMAP_EFC_CHECKSUM        0x6959
 
 enum MMAP_EFC_LISTS {
     MMAP_EFC_OSPTEK_BOOT_ANIM_EFC = 0,        /*!< osptek_boot_anim.efc */

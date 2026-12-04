@@ -7,7 +7,7 @@
 #include "esp_lcd_mipi_dsi.h"
 #include "driver/gpio.h"
 #include "esp_ldo_regulator.h"
-#include "esp_lv_adapter.h"
+#include "esp_lvgl_port.h"
 #include "lv_demos.h"
 
 #include "esp_lcd_st7102.h"
@@ -27,12 +27,14 @@
 #if LV_COLOR_DEPTH == 16
 #define MIPI_DPI_PX_FORMAT (LCD_COLOR_FMT_RGB565)
 #define BSP_LCD_COLOR_DEPTH (16)
+#define LV_COLOR_FORMAT LV_COLOR_FORMAT_RGB565
 #elif LV_COLOR_DEPTH == 24
 #define MIPI_DPI_PX_FORMAT (LCD_COLOR_FMT_RGB888)
 #define BSP_LCD_COLOR_DEPTH (24)
+#define LV_COLOR_FORMAT LV_COLOR_FORMAT_RGB888
 #endif
 
-/* “VDD_MIPI_DPHY”应供电 2.5V，可从内部 LDO 稳压器或外部 LDO 芯片获取电源 */
+// “VDD_MIPI_DPHY”应供电 2.5V，可从内部 LDO 稳压器或外部 LDO 芯片获取电源
 #define EXAMPLE_MIPI_DSI_PHY_PWR_LDO_CHAN 3 // LDO_VO3 连接至 VDD_MIPI_DPHY
 #define EXAMPLE_MIPI_DSI_PHY_PWR_LDO_VOLTAGE_MV 2500
 #define EXAMPLE_LCD_BK_LIGHT_ON_LEVEL 1
@@ -49,10 +51,6 @@
 #define EXAMPLE_TOUCH_I2C_SDA       (GPIO_NUM_7)
 #define EXAMPLE_TOUCH_RST           (GPIO_NUM_NC)
 #define EXAMPLE_TOUCH_INT           (GPIO_NUM_NC)
-
-/* 旋转与防撕裂（MIPI 默认 TRIPLE_PARTIAL） */
-#define EXAMPLE_LV_ROTATION         ESP_LV_ADAPTER_ROTATE_0
-#define EXAMPLE_TEAR_AVOID_MODE     ESP_LV_ADAPTER_TEAR_AVOID_MODE_DEFAULT_MIPI_DSI
 
 static const char *TAG = "EXAMPLE";
 
@@ -95,7 +93,7 @@ static esp_err_t mount_efc_assets(void)
         .fs_assets = s_assets,
     };
 
-    ESP_RETURN_ON_ERROR(esp_lv_adapter_fs_mount(&fs_cfg, &s_fs_handle), TAG, "fs mount failed");
+    ESP_RETURN_ON_ERROR(esp_lv_fs_desc_init(&fs_cfg, &s_fs_handle), TAG, "fs mount failed");
     ESP_LOGI(TAG, "EFC assets mounted on drive E:");
 
     return ESP_OK;
@@ -138,9 +136,7 @@ static void efc_finish_check_cb(lv_timer_t *timer)
  */
 static void start_efc_player(lv_display_t *disp)
 {
-    if (esp_lv_adapter_lock(-1) != ESP_OK) {
-        return;
-    }
+    lvgl_port_lock(0);
 
     lv_obj_t *screen = lv_disp_get_scr_act(disp);
 
@@ -166,7 +162,7 @@ static void start_efc_player(lv_display_t *disp)
         ESP_LOGW(TAG, "No EFC file found");
     }
 
-    esp_lv_adapter_unlock();
+    lvgl_port_unlock();
 }
 
 /* 独立任务：避免 EFC 解码占用 main 任务栈 */
@@ -216,17 +212,13 @@ static esp_err_t app_lcd_init(void)
     example_bsp_init_lcd_backlight();
     example_bsp_set_lcd_backlight(EXAMPLE_LCD_BK_LIGHT_OFF_LEVEL);
 
-    // 根据防撕裂模式与旋转计算所需帧缓冲数量
-    uint8_t num_fbs = esp_lv_adapter_get_required_frame_buffer_count(
-        EXAMPLE_TEAR_AVOID_MODE, EXAMPLE_LV_ROTATION);
-
     // 首先创建 MIPI DSI 总线，它还将初始化 DSI PHY
     esp_lcd_dsi_bus_handle_t mipi_dsi_bus;
-    esp_lcd_dsi_bus_config_t bus_config = {
-        .bus_id = 0,
-        .num_data_lanes = 2,
-        .phy_clk_src = 0,
-        .lane_bit_rate_mbps = 820,
+    esp_lcd_dsi_bus_config_t bus_config = {                    \
+        .bus_id = 0,                                           \
+        .num_data_lanes = 2,                                   \
+        .phy_clk_src = 0,                                      \
+        .lane_bit_rate_mbps = 820,                             \
     };
     ESP_GOTO_ON_ERROR(esp_lcd_new_dsi_bus(&bus_config, &mipi_dsi_bus), err, TAG, "LCD init failed");
 
@@ -237,23 +229,7 @@ static esp_err_t app_lcd_init(void)
     ESP_GOTO_ON_ERROR(esp_lcd_new_panel_io_dbi(mipi_dsi_bus, &dbi_config, &io_handle), err, TAG, "LCD init failed");
 
     // 创建ST7102控制面板
-    esp_lcd_dpi_panel_config_t dpi_config = {
-        .dpi_clk_src = MIPI_DSI_DPI_CLK_SRC_DEFAULT,
-        .dpi_clock_freq_mhz = 37.8,
-        .virtual_channel = 0,
-        .in_color_format = MIPI_DPI_PX_FORMAT,
-        .num_fbs = num_fbs,
-        .video_timing = {
-            .h_size = EXAMPLE_LCD_H_RES,
-            .v_size = EXAMPLE_LCD_V_RES,
-            .hsync_back_porch = 40,
-            .hsync_pulse_width = 2,
-            .hsync_front_porch = 40,
-            .vsync_back_porch = 10,
-            .vsync_pulse_width = 2,
-            .vsync_front_porch = 310,
-        },
-    };
+    esp_lcd_dpi_panel_config_t dpi_config = ST7102_MIPI_480_800_PANEL_60HZ_DPI_CONFIG(MIPI_DPI_PX_FORMAT);
 
     st7102_vendor_config_t vendor_config = {
         .init_cmds = lcd_init_cmds,
@@ -283,20 +259,18 @@ static esp_err_t app_lcd_init(void)
 err:
     if (lcd_panel) {
         esp_lcd_panel_del(lcd_panel);
-        lcd_panel = NULL;
     }
     return ret;
 }
 
 static esp_err_t app_touch_init(void)
 {
-    /* Initialize I2C */
+    /* Initilize I2C */
     const i2c_master_bus_config_t i2c_bus_config = {
         .clk_source = I2C_CLK_SRC_DEFAULT,
         .i2c_port = EXAMPLE_TOUCH_I2C_NUM,
         .scl_io_num = EXAMPLE_TOUCH_I2C_SCL,
         .sda_io_num = EXAMPLE_TOUCH_I2C_SDA,
-        .glitch_ignore_cnt = 7,
         .flags.enable_internal_pullup = true,
     };
     i2c_master_bus_handle_t i2c_bus;
@@ -324,57 +298,71 @@ static esp_err_t app_touch_init(void)
             .mirror_y = 0,
         },
     };
-
+   
     return esp_lcd_touch_new_i2c_st7123(tp_io_handle, &tp_cfg, &touch_handle);
 }
 
 static esp_err_t app_lvgl_init(void)
 {
-    /* 初始化 esp_lvgl_adapter */
-    esp_lv_adapter_config_t adapter_cfg = ESP_LV_ADAPTER_DEFAULT_CONFIG();
-    // 如需更大栈或把栈放 PSRAM，可在此修改，例如：
-    // adapter_cfg.task_stack_size = 16 * 1024;
-    // adapter_cfg.stack_in_psram = true;
-    ESP_RETURN_ON_ERROR(esp_lv_adapter_init(&adapter_cfg), TAG, "esp_lv_adapter_init failed");
+    /* Initialize LVGL */
+    const lvgl_port_cfg_t lvgl_cfg = {
+        .task_priority = 4,         /* LVGL task priority */
+        .task_stack = 4096*2,         /* LVGL 任务堆栈大小*/
+        .task_affinity = -1,        /* LVGL task pinned to core (-1 is no affinity) */
+        .task_max_sleep_ms = 500,   /* Maximum sleep in LVGL task */
+        .timer_period_ms = 5        /* LVGL timer tick period in ms */
+    };
+    ESP_RETURN_ON_ERROR(lvgl_port_init(&lvgl_cfg), TAG, "LVGL port initialization failed");
 
-    /* 注册 MIPI DSI 显示 */
-    esp_lv_adapter_display_config_t disp_cfg = ESP_LV_ADAPTER_DISPLAY_MIPI_DEFAULT_CONFIG(
-        lcd_panel,
-        io_handle,
-        EXAMPLE_LCD_H_RES,
-        EXAMPLE_LCD_V_RES,
-        EXAMPLE_LV_ROTATION
-    );
-    // 如需自定义 buffer_height / use_psram 等，可在宏展开后修改：
-    // disp_cfg.profile.buffer_height = 100;
-    // disp_cfg.profile.use_psram = true;
-    // disp_cfg.tear_avoid_mode = ESP_LV_ADAPTER_TEAR_AVOID_MODE_TRIPLE_PARTIAL; // 与 EXAMPLE_TEAR_AVOID_MODE 保持一致
-
-    lvgl_disp = esp_lv_adapter_register_display(&disp_cfg);
-    if (lvgl_disp == NULL) {
-        ESP_LOGE(TAG, "esp_lv_adapter_register_display failed");
-        return ESP_FAIL;
-    }
-
-    lv_obj_t *default_scr = lv_disp_get_scr_act(lvgl_disp);
-    if (default_scr) {
-        lv_obj_remove_style_all(default_scr);
-        lv_obj_set_style_bg_color(default_scr, lv_color_black(), LV_STATE_DEFAULT);
-        lv_obj_set_style_bg_opa(default_scr, LV_OPA_COVER, LV_STATE_DEFAULT);
-        lv_obj_set_size(default_scr, LV_PCT(100), LV_PCT(100));
-    }
-
-    /* 注册触摸 */
-    if (touch_handle) {
-        esp_lv_adapter_touch_config_t touch_cfg = ESP_LV_ADAPTER_TOUCH_DEFAULT_CONFIG(lvgl_disp, touch_handle);
-        lvgl_touch_indev = esp_lv_adapter_register_touch(&touch_cfg);
-        if (lvgl_touch_indev == NULL) {
-            ESP_LOGW(TAG, "esp_lv_adapter_register_touch failed");
+    /* Add LCD screen */
+    ESP_LOGD(TAG, "Add LCD screen");
+    const lvgl_port_display_cfg_t disp_cfg = {
+        .io_handle = io_handle,
+        .panel_handle = lcd_panel,
+        .buffer_size = EXAMPLE_LCD_H_RES * EXAMPLE_LCD_V_RES,
+        .double_buffer = true,
+        .hres = EXAMPLE_LCD_H_RES,
+        .vres = EXAMPLE_LCD_V_RES,
+        .monochrome = false,
+        .color_format = LV_COLOR_FORMAT,
+        .rotation = {
+            .swap_xy = false,
+            .mirror_x = false,
+            .mirror_y = false,
+        },
+        .flags = {
+            .buff_dma = false,
+            .buff_spiram = true,
+            .sw_rotate = true,// true：软件；false：硬件
+            .swap_bytes = false,
+            .full_refresh = false,
+            .direct_mode = false,
         }
-    }
+    };
 
-    /* 启动 adapter 任务 */
-    ESP_RETURN_ON_ERROR(esp_lv_adapter_start(), TAG, "esp_lv_adapter_start failed");
+    const lvgl_port_display_dsi_cfg_t dpi_cfg = {
+        .flags = {
+            .avoid_tearing = false,
+        }
+    };
+
+    lvgl_disp = lvgl_port_add_disp_dsi(&disp_cfg, &dpi_cfg);
+
+    if (lvgl_disp) {
+    lvgl_port_lock(0);
+    lv_disp_set_rotation(lvgl_disp, LV_DISP_ROTATION_90);
+    lv_obj_t *scr = lv_disp_get_scr_act(lvgl_disp);
+    lv_obj_set_style_bg_color(scr, lv_color_black(), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, LV_PART_MAIN);
+    lvgl_port_unlock();
+    };
+
+    /* Add touch input (for selected screen) */
+    const lvgl_port_touch_cfg_t touch_cfg = {
+        .disp = lvgl_disp,
+        .handle = touch_handle,
+    };
+    lvgl_touch_indev = lvgl_port_add_touch(&touch_cfg);
 
     return ESP_OK;
 }
@@ -387,7 +375,7 @@ void app_main(void)
     /* Touch initialization */
     ESP_ERROR_CHECK(app_touch_init());
 
-    /* LVGL / adapter initialization */
+    /* LVGL initialization */
     ESP_ERROR_CHECK(app_lvgl_init());
 
     // 挂载 EFC 资产，并在独立任务中启动开机动画
