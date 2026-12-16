@@ -49,6 +49,7 @@
 | CAD file | [`YDP430BT009-V1.dwg`](./cad/YDP430BT009-V1.dwg) |
 | CAD file | [`YDP430BT009-V1.step`](./cad/YDP430BT009-V1.step) |
 | Adapter materials | [`转接板.png`](./adapter/%E8%BD%AC%E6%8E%A5%E6%9D%BF.png) |
+| Adapter materials | [`4.3寸LCD转接板V1.2.step`](./adapter/4.3%E5%AF%B8LCD%E8%BD%AC%E6%8E%A5%E6%9D%BFV1.2.step) |
 | Adapter materials | [`PCB-4.3寸TFT转接板_YDP430BT009-V1.pdf`](./adapter/PCB-4.3%E5%AF%B8TFT%E8%BD%AC%E6%8E%A5%E6%9D%BF_YDP430BT009-V1.pdf) |
 | Other | [`RGB_Output_Timing_90Hz.jpg`](./misc/RGB_Output_Timing_90Hz.jpg) |
 
