@@ -45,7 +45,6 @@
 | ---- | ---- |
 | 规格文档 | [`ST7102_Datasheet_V0.1.pdf`](./datasheets/ST7102_Datasheet_V0.1.pdf) |
 | 规格文档 | [`YDP430BT009-V1.pdf`](./datasheets/YDP430BT009-V1.pdf) |
-| CAD 图纸 | [`YDP430BT009-V1 Model (1).pdf`](./cad/YDP430BT009-V1%20Model%20%281%29.pdf) |
 | CAD 图纸 | [`YDP430BT009-V1.dwg`](./cad/YDP430BT009-V1.dwg) |
 | CAD 图纸 | [`YDP430BT009-V1.step`](./cad/YDP430BT009-V1.step) |
 | 转接板资料 | [`转接板.png`](./adapter/%E8%BD%AC%E6%8E%A5%E6%9D%BF.png) |
